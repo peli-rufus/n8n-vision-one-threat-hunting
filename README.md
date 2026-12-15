@@ -9,6 +9,20 @@ Turn public threat reports into **draft Trend Vision One hunting queries** for a
 
 For example, if a public article reports an unusual PowerShell process, the triage workflow can turn that behavior into a draft hunt and look up which fields describe a process and its command line. You still check that the article supports the behavior, that your tenant has the right telemetry, and that the query doesn't flood you with ordinary activity.
 
+## See the workflows
+
+### Schema reference ingestion
+
+![Published ingestion path: manual start, fetch public schema, embed the text, write to Qdrant, then verify the collection](docs/images/schema-ingestion.svg)
+
+This diagram shows the published template. There is no schedule or step that clears the collection.
+
+### Alert triage and hunt drafting
+
+![n8n canvas showing Gmail on the left, article and schema checks in the middle, and Slack formatting on the right](docs/images/alert-triage.png)
+
+Read the canvas left to right: Gmail alert → article screening → ATT&CK and schema checks → draft query and report. Open the [full-size screenshot](docs/images/alert-triage.png) to zoom in. The screenshot shows the original layout; the published template keeps Slack delivery disabled until you enable it.
+
 ## What you need
 
 | Service | What it does | When you need it |
@@ -18,7 +32,7 @@ For example, if a public article reports an unusual PowerShell process, the tria
 | Hugging Face | Turns text into **embeddings**, numerical representations that let Qdrant find passages with related meanings. | Both workflows |
 | Gmail and Google Alerts | Supply the public article links. | Alert triage only |
 | Firecrawl | Fetches the approved article and returns its text. | Alert triage only |
-| Groq | Runs the models that classify articles, extract evidence, and draft or check hunts. | Alert triage only |
+| Groq or another compatible chat-model provider | Runs the models that classify articles, extract evidence, and draft or check hunts. | Alert triage only |
 | Slack | Receives the final report if you enable delivery. | Optional |
 
 Use a test n8n instance and a dedicated mailbox for public alerts. Check provider usage limits and costs before turning on unattended runs.
@@ -47,9 +61,17 @@ You can leave **verify Qdrant point count** disabled and use the Qdrant dashboar
 1. **Gmail Trigger:** connect the mailbox that actually receives your Google Alerts. The template filters for Google's alert sender; look at a real alert in your mailbox so you know what the trigger should match.
 2. **Extract Google Alert Article Links:** in this Code node, find `TRUSTED_PUBLISHERS` and add the exact hostname of a publisher you trust, for example `'www.example.com',` (replace it with a real publisher). Enter only the hostname, without `https://` or a path. `example.com` and `www.example.com` are different entries. The empty list intentionally fetches nothing. This check covers the initial link only; apply redirect and private-network restrictions in your fetch service or network too.
 3. **Extract Web Content:** select your Firecrawl credential.
-4. **Groq Chat Model1–5:** bind a credential to all five model nodes. Check that the configured models are available to your Groq account.
+4. **Groq Chat Model1–5:** bind a credential to all five model nodes. Check that the configured models are available from your provider.
 5. **Retrieve Vision One KB Context** and **Qdrant Vector Store:** bind Hugging Face and a Qdrant read credential. Use the same embedding model and collection you used for ingestion.
 6. Leave **Send Vision One Report to Slack** disabled for your first test.
+
+### Optional: use a different LLM or run locally
+
+**Choose your chat model.** Groq is the default, not a requirement. Add an n8n chat-model node for your preferred compatible provider, configure it, and wire it to the **Chat Model** input on whichever of the five AI steps you want to switch. Leave the output parsers connected. Test one step with a public article first: the replacement model must follow the prompt and return JSON that the attached parser accepts.
+
+**Run the chat model locally.** Install Ollama, pull a model your machine can run, and use the [Ollama Chat Model node](https://docs.n8n.io/integrations/builtin/cluster-nodes/sub-nodes/n8n-nodes-langchain.lmchatollama/) with an [Ollama credential](https://docs.n8n.io/integrations/builtin/credentials/ollama/). Use an Ollama address reachable from n8n. If n8n runs in Docker, its `localhost` is the n8n container, not the host. Use the Ollama service name on the shared Docker network or your Docker setup's host address. Don't expose Ollama directly to the public internet.
+
+**Host n8n locally.** Follow the [n8n Docker Compose guide](https://docs.n8n.io/deploy/host-n8n/install-options/install-using-docker-compose.md) and keep persistent storage for n8n. Then open your local editor and import the same JSON files. Running n8n or the chat model locally doesn't make the whole workflow local: the default still calls Gmail, Firecrawl, GitHub, MITRE ATT&CK, Hugging Face, Qdrant if cloud-hosted, and Slack if enabled. Swapping the chat model doesn't require reindexing Qdrant; changing the embedding model does.
 
 ## 4. Follow one alert through a test run
 
