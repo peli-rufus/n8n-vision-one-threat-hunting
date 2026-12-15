@@ -17,11 +17,20 @@ For example, if a public article reports an unusual PowerShell process, the tria
 
 This diagram shows the published template. There is no schedule or step that clears the collection.
 
-### Alert triage and hunt drafting
+### Draft a hunt from an alert
+
+![Alert-to-hunt workflow: Gmail alert, approved article fetch, ATT&CK checks, Qdrant schema lookup, query validation, and an analyst report](docs/images/alert-to-hunt.svg)
+
+The workflow stops short of running a hunt in Vision One. Review the source evidence and the draft query before you use it. The report can stay in n8n; Slack delivery is optional and disabled by default.
+
+<details>
+<summary>See the full n8n canvas</summary>
 
 ![n8n canvas showing Gmail on the left, article and schema checks in the middle, and Slack formatting on the right](docs/images/alert-triage.png)
 
-Read the canvas left to right: Gmail alert → article screening → ATT&CK and schema checks → draft query and report. Open the [full-size screenshot](docs/images/alert-triage.png) to zoom in. The screenshot shows the original layout; the published template keeps Slack delivery disabled until you enable it.
+[Open the full-size screenshot](docs/images/alert-triage.png) to see the individual nodes. It shows the original layout.
+
+</details>
 
 ## What you need
 
