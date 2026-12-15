@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.n8n/
+credentials/
+private/
+raw-exports/
+node_modules/
+*.pem
+*.key
+*.log
