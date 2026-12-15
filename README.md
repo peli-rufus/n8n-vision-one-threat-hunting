@@ -17,6 +17,12 @@ For example, if a public article reports an unusual PowerShell process, the tria
 
 This diagram shows the published template. There is no schedule or step that clears the collection.
 
+#### Full ingestion canvas (earlier version)
+
+![Redacted view of the original n8n schema-ingestion canvas](docs/images/schema-ingestion-canvas-redacted.png)
+
+[View the full-size ingestion canvas](docs/images/schema-ingestion-canvas-redacted.png). This is the earlier layout, with private endpoint text masked. It shows a schedule and a clear-points step that are **not** in the downloadable workflow. Use the summary diagram above for the current setup.
+
 ### Draft a hunt from an alert
 
 ![Alert-to-hunt workflow: Gmail alert, approved article fetch, ATT&CK checks, Qdrant schema lookup, query validation, and an analyst report](docs/images/alert-to-hunt.svg)
