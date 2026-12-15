@@ -17,11 +17,11 @@ For example, if a public article reports an unusual PowerShell process, the tria
 
 This diagram shows the published template. There is no schedule or step that clears the collection.
 
-#### Full ingestion canvas (earlier version)
+#### Full ingestion canvas
 
-![Redacted view of the original n8n schema-ingestion canvas](docs/images/schema-ingestion-canvas-redacted.png)
+![Current n8n ingestion canvas with a manual trigger and the optional point-count check disabled](docs/images/schema-ingestion-canvas.png)
 
-[View the full-size ingestion canvas](docs/images/schema-ingestion-canvas-redacted.png). This is the earlier layout, with private endpoint text masked. It shows a schedule and a clear-points step that are **not** in the downloadable workflow. Use the summary diagram above for the current setup.
+[View the full-size ingestion canvas](docs/images/schema-ingestion-canvas.png). This is the same layout as the downloadable workflow: ingestion starts manually, and the optional point-count check is disabled until you configure it.
 
 ### Draft a hunt from an alert
 
