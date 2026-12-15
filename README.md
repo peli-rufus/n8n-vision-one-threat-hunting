@@ -23,14 +23,12 @@ This diagram shows the published template. There is no schedule or step that cle
 
 The workflow stops short of running a hunt in Vision One. Review the source evidence and the draft query before you use it. The report can stay in n8n; Slack delivery is optional and disabled by default.
 
-<details>
-<summary>See the full n8n canvas</summary>
+#### Full n8n canvas
 
 ![n8n canvas showing Gmail on the left, article and schema checks in the middle, and Slack formatting on the right](docs/images/alert-triage.png)
 
 [Open the full-size screenshot](docs/images/alert-triage.png) to see the individual nodes. It shows the original layout.
 
-</details>
 
 ## What you need
 
