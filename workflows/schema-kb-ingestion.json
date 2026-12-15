@@ -1,0 +1,450 @@
+{
+  "name": "Vision One Schema Knowledge-base Ingestion Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://api.github.com/repos/trendmicro/tm-v1-schema/git/trees/main",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "recursive",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2026-03-10"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -64,
+        -32
+      ],
+      "id": "2138280f-dbb0-44ce-ad3b-921a0dd357f4",
+      "name": "List tm-v1-schema Repository Files"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.raw_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "content"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        368,
+        0
+      ],
+      "id": "25e248bc-fb0c-43c6-a0a9-686a5cd13f82",
+      "name": "Fetch KB File Content"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Normalize KB Documents\n// n8n Code Node\n// Mode: Run Once for All Items\n//\n// Purpose:\n// - Recombine fetched file content with source metadata\n// - Preserve provenance for every document\n// - Prepare documents for chunking / embeddings\n// - Keep YAML and Markdown content unchanged\n// ============================================================\n\nconst fetchedItems = $input.all();\n\nconst sourceItems =\n  $('Filter Relevant KB Files').all();\n\nconst output = [];\n\nfor (let index = 0; index < fetchedItems.length; index++) {\n\n  const fetched =\n    fetchedItems[index]?.json || {};\n\n  const source =\n    sourceItems[index]?.json || {};\n\n  const content =\n    typeof fetched.content === 'string'\n      ? fetched.content\n      : '';\n\n  if (!content.trim()) {\n    continue;\n  }\n\n  const path =\n    source.path || '';\n\n  const filename =\n    source.filename || '';\n\n  const extension =\n    source.extension || '';\n\n  const documentType =\n    source.document_type || '';\n\n  const category =\n    source.category || 'general';\n\n  // ----------------------------------------------------------\n  // Infer KB priority\n  // ----------------------------------------------------------\n\n  let kbPriority = 3;\n\n  if (documentType === 'tql_schema') {\n    kbPriority = 1;\n  }\n\n  else if (\n    documentType === 'vision_one_schema' ||\n    documentType === 'vision_one_schema_v2'\n  ) {\n    kbPriority = 1;\n  }\n\n  else if (\n    documentType === 'human_readable_schema_page'\n  ) {\n    kbPriority = 2;\n  }\n\n  else if (\n    documentType === 'repository_overview'\n  ) {\n    kbPriority = 2;\n  }\n\n  // ----------------------------------------------------------\n  // Infer content format\n  // ----------------------------------------------------------\n\n  let contentFormat = 'text';\n\n  if (\n    extension === 'yaml' ||\n    extension === 'yml'\n  ) {\n    contentFormat = 'yaml';\n  }\n\n  else if (\n    extension === 'md'\n  ) {\n    contentFormat = 'markdown';\n  }\n\n  // ----------------------------------------------------------\n  // Construct normalized document\n  // ----------------------------------------------------------\n\n  output.push({\n    json: {\n\n      document_id:\n        `${source.repository || 'trendmicro/tm-v1-schema'}:${source.sha || index}`,\n\n      repository:\n        source.repository || 'trendmicro/tm-v1-schema',\n\n      branch:\n        source.branch || 'main',\n\n      path,\n\n      filename,\n\n      extension,\n\n      sha:\n        source.sha || '',\n\n      size:\n        source.size || content.length,\n\n      document_type:\n        documentType,\n\n      category,\n\n      source_type:\n        source.source_type ||\n        'trend_micro_official_vision_one_schema',\n\n      content_format:\n        contentFormat,\n\n      kb_priority:\n        kbPriority,\n\n      content,\n\n      provenance: {\n\n        github_url:\n          source.github_url || '',\n\n        raw_url:\n          source.raw_url || '',\n\n        git_blob_url:\n          source.git_blob_url || '',\n\n        repository:\n          source.repository || 'trendmicro/tm-v1-schema',\n\n        branch:\n          source.branch || 'main',\n\n        path,\n\n        sha:\n          source.sha || ''\n      },\n\n      indexing: {\n\n        eligible:\n          true,\n\n        source_authority:\n          'official_vendor_repository',\n\n        schema_product:\n          'Trend Vision One',\n\n        intended_use:\n          'Vision One Search field and schema retrieval'\n      }\n    }\n  });\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        592,
+        0
+      ],
+      "id": "2650c2a4-fa99-48d1-90f2-db975fe13b86",
+      "name": "Normalize KB Documents"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Filter Relevant KB Files\n// n8n Code Node\n// Mode: Run Once for All Items\n//\n// Purpose:\n// - Take the recursive GitHub repository tree\n// - Keep only files useful for the Vision One KB\n// - Convert each file into its own n8n item\n// - Preserve SHA, path, URLs, type, and KB classification\n// ============================================================\n\nconst input = $input.first().json || {};\n\nconst tree = Array.isArray(input.tree)\n  ? input.tree\n  : [];\n\n// ------------------------------------------------------------\n// Repository metadata\n// ------------------------------------------------------------\n\nconst REPOSITORY = 'trendmicro/tm-v1-schema';\nconst BRANCH = 'main';\n\n\n// ------------------------------------------------------------\n// Decide which files belong in the KB\n// ------------------------------------------------------------\n\nfunction isRelevantFile(entry) {\n\n  if (!entry) return false;\n\n  // We only want actual files, not directories.\n  if (entry.type !== 'blob') {\n    return false;\n  }\n\n  const path = String(entry.path || '');\n\n  // Root README\n  if (path === 'README.md') {\n    return true;\n  }\n\n  // Original schema documentation\n  if (\n    path.startsWith('doc/') &&\n    path.toLowerCase().endsWith('.yaml')\n  ) {\n    return true;\n  }\n\n  // TQL/schema documentation\n  if (\n    path.startsWith('doc_tql/') &&\n    path.toLowerCase().endsWith('.yaml')\n  ) {\n    return true;\n  }\n\n  // V2 structured schema\n  if (\n    path.startsWith('doc_v2/') &&\n    path.toLowerCase().endsWith('.yaml')\n  ) {\n    return true;\n  }\n\n  // Human-readable generated pages\n  if (\n    path.startsWith('pages/') &&\n    path.toLowerCase().endsWith('.md')\n  ) {\n    return true;\n  }\n\n  return false;\n}\n\n\n// ------------------------------------------------------------\n// Classify document source\n// ------------------------------------------------------------\n\nfunction getDocumentType(path) {\n\n  if (path === 'README.md') {\n    return 'repository_overview';\n  }\n\n  if (path.startsWith('doc_tql/')) {\n    return 'tql_schema';\n  }\n\n  if (path.startsWith('doc_v2/')) {\n    return 'vision_one_schema_v2';\n  }\n\n  if (path.startsWith('doc/')) {\n    return 'vision_one_schema';\n  }\n\n  if (path.startsWith('pages/')) {\n    return 'human_readable_schema_page';\n  }\n\n  return 'unknown';\n}\n\n\n// ------------------------------------------------------------\n// Infer broad telemetry category from path\n// ------------------------------------------------------------\n\nfunction getCategory(path) {\n\n  const lower = path.toLowerCase();\n\n  if (lower.includes('/endpoint/') || lower.includes('endpoint')) {\n    return 'endpoint';\n  }\n\n  if (lower.includes('/network/') || lower.includes('network')) {\n    return 'network';\n  }\n\n  if (lower.includes('/email/') || lower.includes('email')) {\n    return 'email';\n  }\n\n  if (lower.includes('/identity/') || lower.includes('identity')) {\n    return 'identity';\n  }\n\n  if (\n    lower.includes('/cloud/') ||\n    lower.includes('cloud activity') ||\n    lower.includes('cloudtrail')\n  ) {\n    return 'cloud';\n  }\n\n  if (lower.includes('container')) {\n    return 'container';\n  }\n\n  if (lower.includes('mobile')) {\n    return 'mobile';\n  }\n\n  if (lower.includes('detection')) {\n    return 'detection';\n  }\n\n  if (lower.includes('third-party') || lower.includes('thirdparty')) {\n    return 'third_party';\n  }\n\n  if (lower.includes('/others/')) {\n    return 'other';\n  }\n\n  return 'general';\n}\n\n\n// ------------------------------------------------------------\n// Convert relevant files into individual n8n items\n// ------------------------------------------------------------\n\nconst selected = tree.filter(isRelevantFile);\n\nreturn selected.map((entry, index) => {\n\n  const path = entry.path || '';\n\n  const filename =\n    path.split('/').pop() || path;\n\n  const extension =\n    filename.includes('.')\n      ? filename.split('.').pop().toLowerCase()\n      : '';\n\n  const rawUrl =\n    `https://raw.githubusercontent.com/${REPOSITORY}/${BRANCH}/${encodeURI(path)}`;\n\n  const githubUrl =\n    `https://github.com/${REPOSITORY}/blob/${BRANCH}/${encodeURI(path)}`;\n\n  return {\n    json: {\n\n      repository: REPOSITORY,\n      branch: BRANCH,\n\n      path,\n      filename,\n      extension,\n\n      sha: entry.sha || '',\n      size: entry.size || 0,\n\n      git_blob_url: entry.url || '',\n      raw_url: rawUrl,\n      github_url: githubUrl,\n\n      document_type:\n        getDocumentType(path),\n\n      category:\n        getCategory(path),\n\n      source_type:\n        'trend_micro_official_vision_one_schema',\n\n      kb_candidate: true,\n\n      file_index: index,\n      file_count: selected.length\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        0
+      ],
+      "id": "f33613b3-f703-4751-bdb6-7f88241faa5b",
+      "name": "Filter Relevant KB Files"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================\n// Schema-Aware Chunk KB Documents - v2\n// n8n Code Node\n// Mode: Run Once for All Items\n//\n// Purpose:\n// - YAML: preserve complete field definitions\n// - Markdown: preserve headings but split oversized sections\n// - Prevent giant chunks\n// - Preserve provenance on every chunk\n// ============================================================\n\nconst items = $input.all();\nconst output = [];\n\n\n// ------------------------------------------------------------\n// Configuration\n// ------------------------------------------------------------\n\nconst YAML_TARGET_CHARS = 3500;\nconst MARKDOWN_TARGET_CHARS = 4000;\nconst HARD_MAX_CHARS = 6000;\n\n\n// ------------------------------------------------------------\n// Helpers\n// ------------------------------------------------------------\n\nfunction cleanText(text = '') {\n  return String(text)\n    .replace(/\\r\\n/g, '\\n')\n    .replace(/\\r/g, '\\n')\n    .trim();\n}\n\n\nfunction estimateTokens(text = '') {\n  return Math.ceil(String(text).length / 4);\n}\n\n\nfunction makeChunkId(doc, index) {\n  return `${doc.document_id}:chunk-${index}`;\n}\n\n\n// ============================================================\n// YAML\n// ============================================================\n\nfunction splitYamlFields(content) {\n\n  const text = cleanText(content);\n\n  if (!text) return [];\n\n  return text\n    .split(/\\n(?=- Name:\\s)/g)\n    .map(cleanText)\n    .filter(Boolean);\n}\n\n\n// ============================================================\n// Markdown headings\n// ============================================================\n\nfunction splitMarkdownSections(content) {\n\n  const text = cleanText(content);\n\n  if (!text) return [];\n\n  const lines = text.split('\\n');\n\n  const sections = [];\n\n  let heading = '';\n  let body = [];\n\n  function flush() {\n\n    if (!body.length) return;\n\n    const content =\n      cleanText(body.join('\\n'));\n\n    if (content) {\n\n      sections.push({\n        heading,\n        content\n      });\n    }\n\n    body = [];\n  }\n\n  for (const line of lines) {\n\n    if (/^#{1,4}\\s+/.test(line)) {\n\n      flush();\n\n      heading =\n        line.replace(\n          /^#{1,4}\\s+/,\n          ''\n        ).trim();\n\n      body.push(line);\n\n    } else {\n\n      body.push(line);\n    }\n  }\n\n  flush();\n\n  return sections;\n}\n\n\n// ============================================================\n// Split oversized blocks safely\n// ============================================================\n\nfunction splitOversizedText(\n  text,\n  maxChars = HARD_MAX_CHARS\n) {\n\n  const cleaned = cleanText(text);\n\n  if (!cleaned) {\n    return [];\n  }\n\n  if (cleaned.length <= maxChars) {\n    return [cleaned];\n  }\n\n  // Prefer paragraph/table-row boundaries.\n  const lines =\n    cleaned.split('\\n');\n\n  const chunks = [];\n\n  let buffer = '';\n\n  for (const line of lines) {\n\n    const candidate =\n      buffer\n        ? `${buffer}\\n${line}`\n        : line;\n\n    if (\n      candidate.length > maxChars &&\n      buffer\n    ) {\n\n      chunks.push(\n        buffer.trim()\n      );\n\n      buffer = line;\n\n    } else {\n\n      buffer = candidate;\n    }\n  }\n\n  if (buffer.trim()) {\n\n    chunks.push(\n      buffer.trim()\n    );\n  }\n\n  // Last-resort hard split if a single line itself\n  // exceeds maxChars.\n  const safe = [];\n\n  for (const chunk of chunks) {\n\n    if (chunk.length <= maxChars) {\n\n      safe.push(chunk);\n      continue;\n    }\n\n    for (\n      let i = 0;\n      i < chunk.length;\n      i += maxChars\n    ) {\n\n      safe.push(\n        chunk\n          .slice(i, i + maxChars)\n          .trim()\n      );\n    }\n  }\n\n  return safe.filter(Boolean);\n}\n\n\n// ============================================================\n// Combine blocks without breaking boundaries\n// ============================================================\n\nfunction combineBlocks(\n  blocks,\n  targetChars,\n  hardMaxChars\n) {\n\n  const output = [];\n\n  let buffer = '';\n\n  for (const rawBlock of blocks) {\n\n    if (!rawBlock) continue;\n\n    // First make sure no single block is gigantic.\n    const pieces =\n      splitOversizedText(\n        rawBlock,\n        hardMaxChars\n      );\n\n    for (const piece of pieces) {\n\n      if (!buffer) {\n\n        buffer = piece;\n        continue;\n      }\n\n      const candidate =\n        `${buffer}\\n\\n${piece}`;\n\n      if (\n        candidate.length >\n        targetChars\n      ) {\n\n        output.push(\n          buffer.trim()\n        );\n\n        buffer = piece;\n\n      } else {\n\n        buffer = candidate;\n      }\n    }\n  }\n\n  if (buffer.trim()) {\n\n    output.push(\n      buffer.trim()\n    );\n  }\n\n  return output;\n}\n\n\n// ============================================================\n// Process documents\n// ============================================================\n\nfor (const item of items) {\n\n  const doc =\n    item.json || {};\n\n  const content =\n    cleanText(doc.content || '');\n\n  if (!content) continue;\n\n  const format =\n    doc.content_format || 'text';\n\n  let chunks = [];\n\n\n  // ----------------------------------------------------------\n  // YAML\n  // ----------------------------------------------------------\n\n  if (format === 'yaml') {\n\n    const fields =\n      splitYamlFields(content);\n\n    chunks =\n      combineBlocks(\n        fields,\n        YAML_TARGET_CHARS,\n        HARD_MAX_CHARS\n      );\n  }\n\n\n  // ----------------------------------------------------------\n  // Markdown\n  // ----------------------------------------------------------\n\n  else if (format === 'markdown') {\n\n    const sections =\n      splitMarkdownSections(content);\n\n    const blocks = [];\n\n    for (const section of sections) {\n\n      const prefix =\n        section.heading\n          ? `SECTION: ${section.heading}\\n\\n`\n          : '';\n\n      const fullSection =\n        `${prefix}${section.content}`;\n\n      const pieces =\n        splitOversizedText(\n          fullSection,\n          HARD_MAX_CHARS\n        );\n\n      for (const piece of pieces) {\n\n        blocks.push(piece);\n      }\n    }\n\n    chunks =\n      combineBlocks(\n        blocks,\n        MARKDOWN_TARGET_CHARS,\n        HARD_MAX_CHARS\n      );\n  }\n\n\n  // ----------------------------------------------------------\n  // Other text\n  // ----------------------------------------------------------\n\n  else {\n\n    const paragraphs =\n      content.split(/\\n{2,}/);\n\n    chunks =\n      combineBlocks(\n        paragraphs,\n        4000,\n        HARD_MAX_CHARS\n      );\n  }\n\n\n  // ----------------------------------------------------------\n  // Emit chunks\n  // ----------------------------------------------------------\n\n  for (\n    let chunkIndex = 0;\n    chunkIndex < chunks.length;\n    chunkIndex++\n  ) {\n\n    const chunkText =\n      cleanText(\n        chunks[chunkIndex]\n      );\n\n    if (!chunkText) {\n      continue;\n    }\n\n    output.push({\n      json: {\n\n        chunk_id:\n          makeChunkId(\n            doc,\n            chunkIndex\n          ),\n\n        document_id:\n          doc.document_id,\n\n        chunk_index:\n          chunkIndex,\n\n        chunk_count:\n          chunks.length,\n\n        repository:\n          doc.repository,\n\n        branch:\n          doc.branch,\n\n        path:\n          doc.path,\n\n        filename:\n          doc.filename,\n\n        sha:\n          doc.sha,\n\n        document_type:\n          doc.document_type,\n\n        category:\n          doc.category,\n\n        source_type:\n          doc.source_type,\n\n        content_format:\n          doc.content_format,\n\n        kb_priority:\n          doc.kb_priority,\n\n        content:\n          chunkText,\n\n        char_count:\n          chunkText.length,\n\n        estimated_tokens:\n          estimateTokens(\n            chunkText\n          ),\n\n        provenance:\n          doc.provenance,\n\n        indexing: {\n          ...(doc.indexing || {}),\n\n          chunked: true,\n\n          chunking_strategy:\n            format === 'yaml'\n              ? 'schema_field_blocks_v2'\n              : format === 'markdown'\n                ? 'markdown_sections_bounded_v2'\n                : 'paragraph_blocks_v2',\n\n          hard_max_chars:\n            HARD_MAX_CHARS\n        }\n      }\n    });\n  }\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        0
+      ],
+      "id": "bcc8b527-1832-4540-9b93-5594c4eacd5d",
+      "name": "Schema-Aware Chunk KB Documents"
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.content }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "chunk_id",
+                "value": "={{ $json.chunk_id }}"
+              },
+              {
+                "name": "document_id",
+                "value": "={{ $json.document_id }}"
+              },
+              {
+                "name": "path",
+                "value": "={{ $json.path }}"
+              },
+              {
+                "name": "filename",
+                "value": "={{ $json.filename }}"
+              },
+              {
+                "name": "document_type",
+                "value": "={{ $json.document_type }}"
+              },
+              {
+                "name": "category",
+                "value": "={{ $json.category }}"
+              },
+              {
+                "name": "kb_priority",
+                "value": "={{ $json.kb_priority }}"
+              },
+              {
+                "name": "sha",
+                "value": "={{ $json.sha }}"
+              },
+              {
+                "name": "repository",
+                "value": "={{ $json.repository }}"
+              },
+              {
+                "name": "branch",
+                "value": "={{ $json.branch }}"
+              },
+              {
+                "name": "github_url",
+                "value": "={{ $json.provenance.github_url }}"
+              },
+              {
+                "name": "source_type",
+                "value": "={{ $json.source_type }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        368
+      ],
+      "id": "cf5b1526-71ab-4b61-9241-fa14fac6a6c3",
+      "name": "Default Data Loader"
+    },
+    {
+      "parameters": {
+        "modelName": "sentence-transformers/all-mpnet-base-v2",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsHuggingFaceInference",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        368
+      ],
+      "id": "469ec47b-23e3-4435-a6e7-46bd3529215d",
+      "name": "Embeddings HuggingFace Inference"
+    },
+    {
+      "parameters": {
+        "maxItems": 3
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        992,
+        -304
+      ],
+      "id": "9a0fd905-d0eb-4c27-b958-724fb53e2d20",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "chunkSize": 7000,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1552,
+        512
+      ],
+      "id": "bdea5df7-cdf8-498e-aa43-c99418d61b03",
+      "name": "Recursive Character Text Splitter"
+    },
+    {
+      "parameters": {
+        "url": "https://qdrant.example.invalid/collections/vision_one_schema_kb",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1696,
+        -16
+      ],
+      "id": "0f2d35b3-c4a3-447f-bfb7-5954d23534a9",
+      "name": "verify Qdrant point count",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "batchSize": 50,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1072,
+        0
+      ],
+      "id": "7845852c-1a52-4d90-b862-989705ca123b",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "vision_one_schema_kb",
+          "mode": "list",
+          "cachedResultName": "vision_one_schema_kb"
+        },
+        "embeddingBatchSize": 25,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        1344,
+        144
+      ],
+      "id": "8f3075b9-3460-4e5a-b1c6-4c110e947e0c",
+      "name": "Qdrant Vector Store1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        128
+      ],
+      "id": "ca4f2335-7f10-4117-b535-5d3a22e61597",
+      "name": "Manual Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        -112
+      ],
+      "id": "cf6355ff-1869-483e-9c7b-98be211b286f",
+      "name": "Limit1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "List tm-v1-schema Repository Files": {
+      "main": [
+        [
+          {
+            "node": "Filter Relevant KB Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch KB File Content": {
+      "main": [
+        [
+          {
+            "node": "Normalize KB Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Relevant KB Files": {
+      "main": [
+        [
+          {
+            "node": "Fetch KB File Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize KB Documents": {
+      "main": [
+        [
+          {
+            "node": "Schema-Aware Chunk KB Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schema-Aware Chunk KB Documents": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings HuggingFace Inference": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        []
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Limit1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "verify Qdrant point count": {
+      "main": [
+        []
+      ]
+    },
+    "Limit1": {
+      "main": [
+        [
+          {
+            "node": "verify Qdrant point count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "List tm-v1-schema Repository Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  }
+}
